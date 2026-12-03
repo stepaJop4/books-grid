@@ -59,9 +59,9 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
   <header>
     <input id="title" value="Обо мне: книги" aria-label="Заголовок сетки">
     <select id="src" aria-label="Источник поиска">
-      <option value="openlib" selected>Поиск: Open Library (без входа)</option>
-      <option value="gbooks">Поиск: Google Books (без входа)</option>
-      <option value="apple">Поиск: Apple Books (без входа)</option>
+      <option value="apple" selected>Поиск: Apple Books (RU + Global)</option>
+      <option value="openlib">Поиск: Open Library (с префиксами)</option>
+      <option value="wiki">Поиск: Википедия (авторы и классика)</option>
     </select>
     <button class="main" id="png">Сохранить PNG</button>
     <button id="reset">Очистить всё</button>
@@ -105,11 +105,11 @@ const TYPES = {book:'Книга', author:'Автор', series:'Цикл / сер
 const PAGE_SIZE = 10;
 const $ = id => document.getElementById(id);
 
-let state = {title:'Обо мне: книги', src:'openlib', cells:Array(25).fill(null)};
+let state = {title:'Обо мне: книги', src:'apple', cells:Array(25).fill(null)};
 try{
   const saved = JSON.parse(localStorage.getItem('bookgrid25')||'{}');
   if(saved.title) state.title = saved.title;
-  if(saved.src) state.src = saved.src;
+  if(['apple','openlib','wiki'].includes(saved.src)) state.src = saved.src;
   if(Array.isArray(saved.cells) && saved.cells.length===25) state.cells = saved.cells;
 }catch(e){}
 
@@ -118,11 +118,67 @@ const persist = () => {
   catch(e){ alert('Память браузера заполнена — попробуй картинку меньшего размера.'); }
 };
 
-// ---------- Open Library (без авторизации) ----------
-async function olSearch(q, type, offset){
-  const page = Math.floor(offset / PAGE_SIZE) + 1;
+// ---------- 1. Apple Books (RU + US параллельно, без авторизации) ----------
+async function abSearch(q, type, offset){
+  const fetchLimit = type === 'author' ? Math.min(150, (offset + PAGE_SIZE) * 3) : offset + PAGE_SIZE;
+  const makeUrl = country => {
+    const p = {term:q, media:'ebook', entity:'ebook', country, limit:fetchLimit};
+    if(type === 'author') p.attribute = 'authorTerm';
+    return 'https://itunes.apple.com/search?' + new URLSearchParams(p);
+  };
+
+  // Опрашиваем русскую и глобальную витрину одновременно, чтобы находились и русские переводы, и оригиналы
+  const [ruRes, usRes] = await Promise.allSettled([
+    fetch(makeUrl('ru')).then(r => r.ok ? r.json() : {results:[]}),
+    fetch(makeUrl('us')).then(r => r.ok ? r.json() : {results:[]})
+  ]);
+
+  const raw = [
+    ...(ruRes.status === 'fulfilled' ? ruRes.value.results || [] : []),
+    ...(usRes.status === 'fulfilled' ? usRes.value.results || [] : [])
+  ];
+
+  const big = u => (u || '').replace('100x100bb','600x600bb');
+
   if(type === 'author'){
-    const r = await fetch('https://openlibrary.org/search/authors.json?' + new URLSearchParams({q, limit:PAGE_SIZE, offset}));
+    const seen = new Set(), out = [];
+    for(const x of raw){
+      const name = (x.artistName || '').trim();
+      const key = name.toLowerCase();
+      if(!name || seen.has(key)) continue;
+      seen.add(key);
+      out.push({t:name, s:x.trackName ? 'Книга: ' + x.trackName : '', img:big(x.artworkUrl100)});
+    }
+    const slice = out.slice(offset, offset + PAGE_SIZE);
+    return {items: slice, hasMore: out.length > offset + PAGE_SIZE && fetchLimit < 150};
+  }
+
+  const seenBooks = new Set(), deduped = [];
+  for(const x of raw){
+    const title = (x.trackName || '').trim();
+    const author = (x.artistName || '').trim();
+    const key = (title + '|' + author).toLowerCase();
+    if(!title || seenBooks.has(key)) continue;
+    seenBooks.add(key);
+    deduped.push({t:title, s:author, img:big(x.artworkUrl100)});
+  }
+
+  const slice = deduped.slice(offset, offset + PAGE_SIZE);
+  return {items: slice, hasMore: deduped.length > offset + PAGE_SIZE && fetchLimit < 150};
+}
+
+// ---------- 2. Open Library (с поддержкой префиксного поиска через *) ----------
+function buildPrefixQuery(q){
+  // Превращаем "досто" или "луи сел" в "досто*" / "луи* сел*", чтобы Solr искал по началу слова
+  return q.trim().split(/\s+/).map(w => w.length >= 2 && !w.endsWith('*') ? w + '*' : w).join(' ');
+}
+
+async function olSearch(q, type, offset){
+  const pq = buildPrefixQuery(q);
+  const page = Math.floor(offset / PAGE_SIZE) + 1;
+
+  if(type === 'author'){
+    const r = await fetch('https://openlibrary.org/search/authors.json?' + new URLSearchParams({q: pq, limit:PAGE_SIZE, offset}));
     if(!r.ok) throw {msg:'Open Library вернул ошибку ' + r.status};
     const j = await r.json();
     const items = (j.docs || []).map(x => ({
@@ -132,7 +188,13 @@ async function olSearch(q, type, offset){
     }));
     return {items, hasMore: (offset + items.length) < (j.numFound || 0)};
   }
-  const params = {q: type === 'series' ? `subject:"${q}" OR title:"${q}"` : q, limit:PAGE_SIZE, page, fields:'title,author_name,cover_i,first_publish_year'};
+
+  const params = {
+    q: type === 'series' ? `subject:(${pq}) OR title:(${pq})` : pq,
+    limit: PAGE_SIZE,
+    page,
+    fields: 'title,author_name,cover_i,first_publish_year'
+  };
   const r = await fetch('https://openlibrary.org/search.json?' + new URLSearchParams(params));
   if(!r.ok) throw {msg:'Open Library вернул ошибку ' + r.status};
   const j = await r.json();
@@ -144,62 +206,31 @@ async function olSearch(q, type, offset){
   return {items, hasMore: (offset + items.length) < (j.numFound || 0)};
 }
 
-// ---------- Google Books (без авторизации) ----------
-async function gbSearch(q, type, offset){
-  const query = type === 'author' ? `inauthor:${q}` : q;
-  const r = await fetch('https://www.googleapis.com/books/v1/volumes?' + new URLSearchParams({q:query, startIndex:offset, maxResults:PAGE_SIZE, printType:'books'}));
-  if(!r.ok) throw {msg:'Google Books вернул ошибку ' + r.status};
-  const j = await r.json();
-  const list = j.items || [];
-  if(type === 'author'){
-    const seen = new Set(), items = [];
-    for(const v of list){
-      const info = v.volumeInfo || {};
-      const name = (info.authors && info.authors[0]) || '';
-      if(!name || seen.has(name)) continue;
-      seen.add(name);
-      const raw = info.imageLinks?.thumbnail || info.imageLinks?.smallThumbnail || '';
-      items.push({t:name, s:info.title ? 'Книга: ' + info.title : '', img:raw.replace('http://','https://').replace('&edge=curl','')});
-    }
-    return {items, hasMore: (offset + list.length) < (j.totalItems || 0) && list.length > 0};
-  }
-  const items = list.map(v => {
-    const info = v.volumeInfo || {};
-    const raw = info.imageLinks?.thumbnail || info.imageLinks?.smallThumbnail || '';
-    return {
-      t: info.title || 'Без названия',
-      s: (info.authors ? info.authors.slice(0,2).join(', ') : '') + (info.publishedDate ? ` (${info.publishedDate.slice(0,4)})` : ''),
-      img: raw.replace('http://','https://').replace('&edge=curl','')
-    };
+// ---------- 3. Википедия (без лимитов, отлично для авторов и русских книг с обложками) ----------
+async function wikiSearch(q, type, offset){
+  const suffix = type === 'author' ? '' : (type === 'series' ? ' цикл книг' : ' книга');
+  const url = 'https://ru.wikipedia.org/w/api.php?' + new URLSearchParams({
+    action: 'query',
+    generator: 'prefixsearch',
+    gpssearch: q + suffix,
+    gpslimit: PAGE_SIZE,
+    gpsoffset: offset,
+    prop: 'pageimages|description',
+    piprop: 'thumbnail',
+    pithumbsize: 500,
+    format: 'json',
+    origin: '*'
   });
-  return {items, hasMore: (offset + list.length) < (j.totalItems || 0) && list.length > 0};
-}
-
-// ---------- Apple Books / iTunes API (без авторизации) ----------
-async function abSearch(q, type, offset){
-  const fetchLimit = type === 'author' ? Math.min(200, (offset + PAGE_SIZE) * 3) : offset + PAGE_SIZE;
-  const p = {term:q, media:'ebook', entity:'ebook', limit:fetchLimit};
-  if(type === 'author') p.attribute = 'authorTerm';
-  const r = await fetch('https://itunes.apple.com/search?' + new URLSearchParams(p));
-  if(!r.ok) throw {msg:'Apple Books вернул ошибку ' + r.status};
+  const r = await fetch(url);
+  if(!r.ok) throw {msg:'Википедия вернула ошибку ' + r.status};
   const j = await r.json();
-  const big = u => (u || '').replace('100x100bb','600x600bb');
-  if(type === 'author'){
-    const seen = new Set(), out = [];
-    for(const x of (j.results || [])){
-      if(!x.artistName || seen.has(x.artistName)) continue;
-      seen.add(x.artistName);
-      out.push({t:x.artistName, s:x.trackName ? 'Книга: ' + x.trackName : '', img:big(x.artworkUrl100)});
-    }
-    const slice = out.slice(offset, offset + PAGE_SIZE);
-    return {items: slice, hasMore: out.length > offset + PAGE_SIZE && fetchLimit < 200};
-  }
-  const slice = (j.results || []).slice(offset, offset + PAGE_SIZE).map(x => ({
-    t: x.trackName || 'Без названия',
-    s: x.artistName || '',
-    img: big(x.artworkUrl100)
+  const pages = Object.values(j.query?.pages || {}).sort((a,b) => a.index - b.index);
+  const items = pages.map(p => ({
+    t: p.title.replace(/\s*\([^)]*\)$/, ''),
+    s: p.description || '',
+    img: p.thumbnail?.source || ''
   }));
-  return {items: slice, hasMore: (j.results || []).length >= fetchLimit && fetchLimit < 200};
+  return {items, hasMore: Boolean(j.continue?.gpsoffset)};
 }
 
 // ---------- UI ----------
@@ -301,11 +332,11 @@ async function run(reset = true){
   const mySeq = searchState.seq;
   const oldMore = r.querySelector('.more');
   if(oldMore) oldMore.remove();
-  const loader = note(reset ? 'Ищу книги…' : 'Подгружаю ещё…');
+  const loader = note(reset ? 'Ищу…' : 'Подгружаю ещё…');
   r.append(loader);
 
   try{
-    const fn = state.src === 'openlib' ? olSearch : state.src === 'gbooks' ? gbSearch : abSearch;
+    const fn = state.src === 'apple' ? abSearch : state.src === 'openlib' ? olSearch : wikiSearch;
     const {items, hasMore} = await fn(q, curType, searchState.offset);
     if(mySeq !== searchState.seq) return;
     loader.remove();
@@ -314,7 +345,7 @@ async function run(reset = true){
     searchState.hasMore = hasMore;
 
     if(reset && !items.length){
-      return r.append(note('Ничего не найдено. Попробуй другой запрос, источник или вкладку «Своя обложка».'));
+      return r.append(note('Ничего не найдено. Попробуй другой источник сверху или вкладку «Своя обложка».'));
     }
 
     items.forEach(it=>{
