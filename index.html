@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мои книги: сетка 5×5</title>
+<style>
+:root{
+  --bg:#191512;
+  --cell:#382e27;
+  --bar:#241e1a;
+  --bd:#4a3d34;
+  --tx:#f5efe6;
+  --mute:#a8998c;
+  --ac:#e8a85a;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;margin-bottom:14px}
+#title{background:transparent;border:0;border-bottom:2px solid transparent;color:var(--tx);font:700 28px/1.2 inherit;text-align:center;width:100%;max-width:520px}
+#title:focus{outline:0;border-color:var(--ac)}
+button,select{background:var(--bar);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:9px 14px;font:inherit;cursor:pointer}
+button.main{background:var(--ac);color:#1c140d;border-color:var(--ac);font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+#grid{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.c{background:var(--bar);display:flex;flex-direction:column;min-width:0;border-radius:4px;overflow:hidden}
+.art{position:relative;aspect-ratio:2/3;background:var(--cell);border:0;border-radius:0;padding:0;color:var(--mute);width:100%;overflow:hidden;display:grid;place-items:center;font-size:13px}
+.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cap{position:absolute;left:0;right:0;bottom:0;padding:18px 6px 5px;background:linear-gradient(transparent,rgba(18,13,10,.92));font-size:11px;line-height:1.2;text-align:left;color:#fff}
+.cap b{display:block;font-weight:600}
+.lb{padding:6px 4px;text-align:center;font-weight:600;font-size:12px;min-height:40px;display:grid;place-items:center}
+@media(max-width:640px){#grid{grid-template-columns:repeat(3,1fr)}.lb{font-size:11px}}
+#m{position:fixed;inset:0;background:rgba(14,10,8,.82);display:none;align-items:flex-start;justify-content:center;padding:4vh 10px;z-index:5}
+#m.on{display:flex}
+.box{background:#211b17;border:1px solid var(--bd);border-radius:10px;width:100%;max-width:520px;max-height:90vh;display:flex;flex-direction:column;padding:14px}
+.box h2{margin:0 0 10px;font-size:17px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.tabs button.on{border-color:var(--ac);color:var(--ac)}
+.inp{width:100%;padding:11px;background:var(--bg);border:1px solid var(--bd);border-radius:6px;color:var(--tx);font:inherit}
+#res{overflow-y:auto;margin:10px 0;flex:1;min-height:120px}
+.r{display:flex;gap:10px;align-items:center;padding:6px;border-radius:6px;cursor:pointer;width:100%;text-align:left;background:none;border:0;color:var(--tx)}
+.r:hover,.r:focus-visible{background:var(--bar)}
+.r img,.r i{width:40px;height:60px;object-fit:cover;background:var(--cell);border-radius:3px;flex:none}
+.r small{color:var(--mute);display:block}
+.note{color:var(--mute);padding:8px;text-align:center}
+.more{width:100%;margin-top:6px;padding:8px;font-size:13px;color:var(--mute)}
+.row{display:flex;gap:8px;justify-content:space-between}
+#custom{display:none;flex-direction:column;gap:8px;margin:10px 0;overflow:auto}
+#custom.on{display:flex}
+.cprev{display:flex;gap:10px;align-items:center}
+.cprev img{width:54px;height:80px;object-fit:cover;background:var(--cell);border-radius:4px;flex:none}
+.filelbl{display:inline-block;background:var(--bar);border:1px dashed #635347;border-radius:6px;padding:9px 12px;text-align:center;cursor:pointer;font-size:14px}
+.filelbl:hover{border-color:var(--ac)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <input id="title" value="Обо мне: книги" aria-label="Заголовок сетки">
+    <select id="src" aria-label="Источник поиска">
+      <option value="openlib" selected>Поиск: Open Library (без входа)</option>
+      <option value="gbooks">Поиск: Google Books (без входа)</option>
+      <option value="apple">Поиск: Apple Books (без входа)</option>
+    </select>
+    <button class="main" id="png">Сохранить PNG</button>
+    <button id="reset">Очистить всё</button>
+  </header>
+  <div id="grid"></div>
+</div>
+
+<div id="m" role="dialog" aria-modal="true">
+  <div class="box">
+    <h2 id="mt"></h2>
+    <div class="tabs" id="tabs"></div>
+    <input id="q" class="inp" placeholder="Начни вводить название или автора…" autocomplete="off">
+    <div id="res"></div>
+    <div id="custom">
+      <input id="ct" class="inp" placeholder="Название книги, цикла или имя автора *" autocomplete="off">
+      <input id="cs" class="inp" placeholder="Автор или примечание (необязательно)" autocomplete="off">
+      <input id="curl" class="inp" placeholder="Прямая ссылка на обложку (https://...)" autocomplete="off">
+      <label class="filelbl">
+        Или выбери обложку с устройства…
+        <input id="cfile" type="file" accept="image/*" hidden>
+      </label>
+      <div class="cprev">
+        <img id="cimg" alt="" style="display:none">
+        <span id="cnote" class="note" style="padding:0;text-align:left">Превью обложки появится здесь</span>
+      </div>
+      <button class="main" id="csave">Добавить в ячейку</button>
+    </div>
+    <div class="row"><button id="clr">Убрать из ячейки</button><button id="cls">Закрыть</button></div>
+  </div>
+</div>
+
+<script>
+const CELLS = [
+  ['Любимая книга','book'],['Любимый автор','author'],['Любимый цикл / серия','series'],['Перечитывал(а) много раз','book'],['Первая книга, которая зацепила','book'],
+  ['Читаю прямо сейчас','book'],['Изменила взгляд на мир','book'],['Лекарство от плохого дня','book'],['Переоценённая','book'],['Недооценённая','book'],
+  ['Все хвалят, а я не понял(а)','book'],['Мне нравится, а все ругают','book'],['Лучший нон-фикшн','book'],['Лучшая фантастика / фэнтези','book'],['Лучшая классика','book'],
+  ['Лучший главный герой','book'],['Лучший сюжетный поворот','book'],['Ностальгия из детства','book'],['Самая красивая обложка','book'],['Лучший дебют','book'],
+  ['Не мой жанр, но зашло','book'],['Идеально в дорогу или отпуск','book'],['Разбила сердце','book'],['Советую прочитать каждому','book'],['Долго откладывал(а), но зря','book']
+];
+const TYPES = {book:'Книга', author:'Автор', series:'Цикл / серия', custom:'Своя обложка'};
+const PAGE_SIZE = 10;
+const $ = id => document.getElementById(id);
+
+let state = {title:'Обо мне: книги', src:'openlib', cells:Array(25).fill(null)};
+try{
+  const saved = JSON.parse(localStorage.getItem('bookgrid25')||'{}');
+  if(saved.title) state.title = saved.title;
+  if(saved.src) state.src = saved.src;
+  if(Array.isArray(saved.cells) && saved.cells.length===25) state.cells = saved.cells;
+}catch(e){}
+
+const persist = () => {
+  try{ localStorage.setItem('bookgrid25', JSON.stringify(state)); }
+  catch(e){ alert('Память браузера заполнена — попробуй картинку меньшего размера.'); }
+};
+
+// ---------- Open Library (без авторизации) ----------
+async function olSearch(q, type, offset){
+  const page = Math.floor(offset / PAGE_SIZE) + 1;
+  if(type === 'author'){
+    const r = await fetch('https://openlibrary.org/search/authors.json?' + new URLSearchParams({q, limit:PAGE_SIZE, offset}));
+    if(!r.ok) throw {msg:'Open Library вернул ошибку ' + r.status};
+    const j = await r.json();
+    const items = (j.docs || []).map(x => ({
+      t: x.name,
+      s: x.top_work ? 'Главное: ' + x.top_work : '',
+      img: x.key ? `https://covers.openlibrary.org/a/olid/${x.key}-L.jpg?default=false` : ''
+    }));
+    return {items, hasMore: (offset + items.length) < (j.numFound || 0)};
+  }
+  const params = {q: type === 'series' ? `subject:"${q}" OR title:"${q}"` : q, limit:PAGE_SIZE, page, fields:'title,author_name,cover_i,first_publish_year'};
+  const r = await fetch('https://openlibrary.org/search.json?' + new URLSearchParams(params));
+  if(!r.ok) throw {msg:'Open Library вернул ошибку ' + r.status};
+  const j = await r.json();
+  const items = (j.docs || []).map(x => ({
+    t: x.title || 'Без названия',
+    s: (x.author_name ? x.author_name.slice(0,2).join(', ') : '') + (x.first_publish_year ? ` (${x.first_publish_year})` : ''),
+    img: x.cover_i ? `https://covers.openlibrary.org/b/id/${x.cover_i}-L.jpg` : ''
+  }));
+  return {items, hasMore: (offset + items.length) < (j.numFound || 0)};
+}
+
+// ---------- Google Books (без авторизации) ----------
+async function gbSearch(q, type, offset){
+  const query = type === 'author' ? `inauthor:${q}` : q;
+  const r = await fetch('https://www.googleapis.com/books/v1/volumes?' + new URLSearchParams({q:query, startIndex:offset, maxResults:PAGE_SIZE, printType:'books'}));
+  if(!r.ok) throw {msg:'Google Books вернул ошибку ' + r.status};
+  const j = await r.json();
+  const list = j.items || [];
+  if(type === 'author'){
+    const seen = new Set(), items = [];
+    for(const v of list){
+      const info = v.volumeInfo || {};
+      const name = (info.authors && info.authors[0]) || '';
+      if(!name || seen.has(name)) continue;
+      seen.add(name);
+      const raw = info.imageLinks?.thumbnail || info.imageLinks?.smallThumbnail || '';
+      items.push({t:name, s:info.title ? 'Книга: ' + info.title : '', img:raw.replace('http://','https://').replace('&edge=curl','')});
+    }
+    return {items, hasMore: (offset + list.length) < (j.totalItems || 0) && list.length > 0};
+  }
+  const items = list.map(v => {
+    const info = v.volumeInfo || {};
+    const raw = info.imageLinks?.thumbnail || info.imageLinks?.smallThumbnail || '';
+    return {
+      t: info.title || 'Без названия',
+      s: (info.authors ? info.authors.slice(0,2).join(', ') : '') + (info.publishedDate ? ` (${info.publishedDate.slice(0,4)})` : ''),
+      img: raw.replace('http://','https://').replace('&edge=curl','')
+    };
+  });
+  return {items, hasMore: (offset + list.length) < (j.totalItems || 0) && list.length > 0};
+}
+
+// ---------- Apple Books / iTunes API (без авторизации) ----------
+async function abSearch(q, type, offset){
+  const fetchLimit = type === 'author' ? Math.min(200, (offset + PAGE_SIZE) * 3) : offset + PAGE_SIZE;
+  const p = {term:q, media:'ebook', entity:'ebook', limit:fetchLimit};
+  if(type === 'author') p.attribute = 'authorTerm';
+  const r = await fetch('https://itunes.apple.com/search?' + new URLSearchParams(p));
+  if(!r.ok) throw {msg:'Apple Books вернул ошибку ' + r.status};
+  const j = await r.json();
+  const big = u => (u || '').replace('100x100bb','600x600bb');
+  if(type === 'author'){
+    const seen = new Set(), out = [];
+    for(const x of (j.results || [])){
+      if(!x.artistName || seen.has(x.artistName)) continue;
+      seen.add(x.artistName);
+      out.push({t:x.artistName, s:x.trackName ? 'Книга: ' + x.trackName : '', img:big(x.artworkUrl100)});
+    }
+    const slice = out.slice(offset, offset + PAGE_SIZE);
+    return {items: slice, hasMore: out.length > offset + PAGE_SIZE && fetchLimit < 200};
+  }
+  const slice = (j.results || []).slice(offset, offset + PAGE_SIZE).map(x => ({
+    t: x.trackName || 'Без названия',
+    s: x.artistName || '',
+    img: big(x.artworkUrl100)
+  }));
+  return {items: slice, hasMore: (j.results || []).length >= fetchLimit && fetchLimit < 200};
+}
+
+// ---------- UI ----------
+function render(){
+  $('title').value = state.title;
+  $('src').value = state.src;
+  const g = $('grid');
+  g.textContent = '';
+  CELLS.forEach(([label],i)=>{
+    const c = document.createElement('div'); c.className = 'c';
+    const b = document.createElement('button'); b.className = 'art'; b.setAttribute('aria-label', label);
+    const it = state.cells[i];
+    if(it){
+      if(it.img){
+        const im = document.createElement('img');
+        im.src = it.img;
+        im.alt = '';
+        im.onerror = () => im.remove();
+        b.append(im);
+      }
+      const cap = document.createElement('div'); cap.className = 'cap';
+      const t = document.createElement('b'); t.textContent = it.t; cap.append(t);
+      if(it.s) cap.append(document.createTextNode(it.s));
+      b.append(cap);
+    } else {
+      b.textContent = 'Добавить';
+    }
+    b.onclick = () => openM(i);
+    const l = document.createElement('div'); l.className = 'lb'; l.textContent = label;
+    c.append(b, l);
+    g.append(c);
+  });
+}
+
+let cur=0, curType='book', timer, customDataUrl='';
+let searchState = {q:'', offset:0, hasMore:false, loading:false, seq:0};
+
+function setPreview(src, msg){
+  const im=$('cimg'), nt=$('cnote');
+  if(src){ im.src=src; im.style.display='block'; nt.textContent=msg||'Обложка готова'; }
+  else { im.removeAttribute('src'); im.style.display='none'; nt.textContent=msg||'Превью обложки появится здесь'; }
+}
+
+function openM(i){
+  cur = i;
+  curType = CELLS[i][1];
+  $('mt').textContent = CELLS[i][0];
+  $('q').value = '';
+  $('res').textContent = '';
+  searchState = {q:'', offset:0, hasMore:false, loading:false, seq:searchState.seq+1};
+  const existing = state.cells[i];
+  $('ct').value = existing ? existing.t : '';
+  $('cs').value = existing ? existing.s : '';
+  $('curl').value = (existing && existing.img && !existing.img.startsWith('data:')) ? existing.img : '';
+  $('cfile').value = '';
+  customDataUrl = (existing && existing.img && existing.img.startsWith('data:')) ? existing.img : '';
+  setPreview(existing ? existing.img : '', existing && existing.img ? 'Текущая обложка' : '');
+  drawTabs();
+  $('m').classList.add('on');
+  $('q').focus();
+}
+
+function drawTabs(){
+  const t = $('tabs'); t.textContent = '';
+  for(const k in TYPES){
+    const b = document.createElement('button');
+    b.textContent = TYPES[k];
+    if(k === curType) b.className = 'on';
+    b.onclick = () => { curType = k; drawTabs(); };
+    t.append(b);
+  }
+  const isCustom = curType === 'custom';
+  $('q').style.display = isCustom ? 'none' : 'block';
+  $('res').style.display = isCustom ? 'none' : 'block';
+  $('custom').classList.toggle('on', isCustom);
+  if(isCustom) $('ct').focus();
+  else { $('q').focus(); run(true); }
+}
+
+function note(txt){ const d=document.createElement('div'); d.className='note'; d.textContent=txt; return d; }
+
+async function run(reset = true){
+  if(curType === 'custom') return;
+  const q = $('q').value.trim();
+  const r = $('res');
+  if(q.length < 2){
+    searchState = {q:'', offset:0, hasMore:false, loading:false, seq:searchState.seq+1};
+    r.textContent = '';
+    return;
+  }
+  if(reset){
+    searchState = {q, offset:0, hasMore:false, loading:true, seq:searchState.seq+1};
+    r.textContent = '';
+    r.scrollTop = 0;
+  } else {
+    if(searchState.loading || !searchState.hasMore) return;
+    searchState.loading = true;
+  }
+  const mySeq = searchState.seq;
+  const oldMore = r.querySelector('.more');
+  if(oldMore) oldMore.remove();
+  const loader = note(reset ? 'Ищу книги…' : 'Подгружаю ещё…');
+  r.append(loader);
+
+  try{
+    const fn = state.src === 'openlib' ? olSearch : state.src === 'gbooks' ? gbSearch : abSearch;
+    const {items, hasMore} = await fn(q, curType, searchState.offset);
+    if(mySeq !== searchState.seq) return;
+    loader.remove();
+    searchState.loading = false;
+    searchState.offset += items.length;
+    searchState.hasMore = hasMore;
+
+    if(reset && !items.length){
+      return r.append(note('Ничего не найдено. Попробуй другой запрос, источник или вкладку «Своя обложка».'));
+    }
+
+    items.forEach(it=>{
+      const b = document.createElement('button'); b.className = 'r';
+      let thumb;
+      if(it.img){
+        thumb = document.createElement('img');
+        thumb.src = it.img;
+        thumb.alt = '';
+        thumb.onerror = () => { const ph = document.createElement('i'); thumb.replaceWith(ph); };
+      } else {
+        thumb = document.createElement('i');
+      }
+      const d = document.createElement('div'); d.textContent = it.t;
+      if(it.s){ const s = document.createElement('small'); s.textContent = it.s; d.append(s); }
+      b.append(thumb, d);
+      b.onclick = () => { state.cells[cur] = it; persist(); render(); $('m').classList.remove('on'); };
+      r.append(b);
+    });
+
+    if(hasMore){
+      const moreBtn = document.createElement('button');
+      moreBtn.className = 'more';
+      moreBtn.textContent = 'Загрузить ещё…';
+      moreBtn.onclick = () => run(false);
+      r.append(moreBtn);
+    } else if(!reset){
+      r.append(note('Больше результатов нет'));
+    }
+  }catch(e){
+    if(mySeq !== searchState.seq) return;
+    loader.remove();
+    searchState.loading = false;
+    r.append(note(e.msg || 'Не удалось выполнить поиск. Проверь интернет или смени источник.'));
+  }
+}
+
+$('res').onscroll = () => {
+  const r = $('res');
+  if(r.scrollTop + r.clientHeight >= r.scrollHeight - 80) run(false);
+};
+
+// ---------- Своя обложка (пропорция 2:3) ----------
+$('curl').oninput = e => {
+  const u = e.target.value.trim();
+  if(u){ customDataUrl=''; $('cfile').value=''; setPreview(u, 'Загружено по ссылке'); }
+  else setPreview('', '');
+};
+$('cfile').onchange = e => {
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const im = new Image();
+    im.onload = () => {
+      const W = 360, H = 540, cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      const ctx = cv.getContext('2d');
+      const targetRatio = W / H;
+      const imgRatio = im.width / im.height;
+      let sx = 0, sy = 0, sw = im.width, sh = im.height;
+      if(imgRatio > targetRatio){
+        sw = im.height * targetRatio;
+        sx = (im.width - sw) / 2;
+      } else {
+        sh = im.width / targetRatio;
+        sy = (im.height - sh) / 2;
+      }
+      ctx.drawImage(im, sx, sy, sw, sh, 0, 0, W, H);
+      customDataUrl = cv.toDataURL('image/jpeg', 0.85);
+      $('curl').value = '';
+      setPreview(customDataUrl, 'Обложка обрезана (2:3) и готова');
+    };
+    im.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+};
+$('csave').onclick = () => {
+  const t = $('ct').value.trim();
+  if(!t){ alert('Впиши название книги, цикла или имя автора.'); $('ct').focus(); return; }
+  const s = $('cs').value.trim();
+  const img = customDataUrl || $('curl').value.trim();
+  state.cells[cur] = {t, s, img};
+  persist(); render(); $('m').classList.remove('on');
+};
+
+$('q').oninput = () => { clearTimeout(timer); timer = setTimeout(() => run(true), 350); };
+$('cls').onclick = () => $('m').classList.remove('on');
+$('m').onclick = e => { if(e.target === $('m')) $('m').classList.remove('on'); };
+document.addEventListener('keydown', e => { if(e.key === 'Escape') $('m').classList.remove('on'); });
+$('clr').onclick = () => { state.cells[cur] = null; persist(); render(); $('m').classList.remove('on'); };
+$('title').oninput = e => { state.title = e.target.value; persist(); };
+$('src').onchange = e => {
+  state.src = e.target.value;
+  persist();
+  if($('m').classList.contains('on') && curType !== 'custom') run(true);
+};
+$('reset').onclick = () => { if(confirm('Очистить все 25 ячеек?')){ state.cells = Array(25).fill(null); persist(); render(); } };
+
+// ---------- PNG ----------
+const loadImg = url => new Promise(res => {
+  if(!url) return res(null);
+  const im = new Image();
+  if(!url.startsWith('data:')) im.crossOrigin = 'anonymous';
+  im.onload = () => res(im);
+  im.onerror = () => res(null);
+  im.src = url;
+});
+function wrap(ctx, text, maxW, maxLines){
+  const words = text.split(/\s+/), lines = []; let line = '';
+  for(const w of words){
+    const t = line ? line + ' ' + w : w;
+    if(ctx.measureText(t).width > maxW && line){ lines.push(line); line = w; }
+    else line = t;
+  }
+  if(line) lines.push(line);
+  if(lines.length > maxLines){
+    lines.length = maxLines;
+    let l = lines[maxLines-1];
+    while(l.length > 1 && ctx.measureText(l + '…').width > maxW) l = l.slice(0, -1);
+    lines[maxLines-1] = l + '…';
+  }
+  return lines;
+}
+async function savePng(){
+  const btn = $('png'); btn.disabled = true; btn.textContent = 'Собираю…';
+  const CW = 220, CH = 330, L = 48, G = 8, H = 96;
+  const W = 5*CW + 6*G, T = H + 5*(CH + L) + 6*G;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = T; const x = cv.getContext('2d');
+  x.fillStyle = '#191512'; x.fillRect(0, 0, W, T);
+  x.fillStyle = '#f5efe6'; x.font = '700 42px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(state.title || '', W/2, H/2 + 4, W - 40);
+
+  const imgs = await Promise.all(state.cells.map(c => loadImg(c && c.img)));
+  CELLS.forEach(([label], i) => {
+    const cx = G + (i%5)*(CW + G), cy = H + G + Math.floor(i/5)*(CH + L + G), it = state.cells[i];
+    x.fillStyle = '#382e27'; x.fillRect(cx, cy, CW, CH);
+    x.fillStyle = '#241e1a'; x.fillRect(cx, cy + CH, CW, L);
+
+    if(imgs[i]){
+      const targetRatio = CW / CH, imgRatio = imgs[i].width / imgs[i].height;
+      let sx = 0, sy = 0, sw = imgs[i].width, sh = imgs[i].height;
+      if(imgRatio > targetRatio){ sw = imgs[i].height * targetRatio; sx = (imgs[i].width - sw) / 2; }
+      else { sh = imgs[i].width / targetRatio; sy = (imgs[i].height - sh) / 2; }
+      x.drawImage(imgs[i], sx, sy, sw, sh, cx, cy, CW, CH);
+    } else if(it){
+      x.fillStyle = '#a8998c'; x.font = '600 17px system-ui,sans-serif'; x.textAlign = 'center';
+      wrap(x, it.t, CW - 24, 4).forEach((ln, idx, arr) => {
+        x.fillText(ln, cx + CW/2, cy + CH/2 + (idx - (arr.length-1)/2)*22);
+      });
+    }
+
+    if(it){
+      const g = x.createLinearGradient(0, cy + CH - 84, 0, cy + CH);
+      g.addColorStop(0, 'rgba(18,13,10,0)');
+      g.addColorStop(1, 'rgba(18,13,10,.92)');
+      x.fillStyle = g; x.fillRect(cx, cy + CH - 84, CW, 84);
+      x.textAlign = 'left'; x.textBaseline = 'alphabetic'; x.fillStyle = '#f5efe6'; x.font = '600 14px system-ui,sans-serif';
+      const tl = wrap(x, it.t, CW - 14, 1);
+      x.fillText(tl[0], cx + 7, cy + CH - (it.s ? 24 : 10));
+      if(it.s){
+        x.font = '12px system-ui,sans-serif'; x.fillStyle = '#d6c8b8';
+        x.fillText(wrap(x, it.s, CW - 14, 1)[0], cx + 7, cy + CH - 8);
+      }
+    }
+
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#f5efe6'; x.font = '600 14px system-ui,sans-serif';
+    const ll = wrap(x, label, CW - 14, 2);
+    ll.forEach((s, k) => x.fillText(s, cx + CW/2, cy + CH + L/2 + (k - (ll.length-1)/2)*16));
+  });
+
+  try{
+    cv.toBlob(b => {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'my-books-grid.png'; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      btn.disabled = false; btn.textContent = 'Сохранить PNG';
+    }, 'image/png');
+  }catch(e){
+    alert('Браузер заблокировал экспорт из-за CORS у одной из внешних обложек. Попробуй сохранить эту обложку и добавить через «Своя обложка».');
+    btn.disabled = false; btn.textContent = 'Сохранить PNG';
+  }
+}
+$('png').onclick = savePng;
+
+render();
+</script>
+</body>
+</html>
